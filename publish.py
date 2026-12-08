@@ -51,7 +51,8 @@ def main(folder, sha):
         files = [("feral.img.xz", f"feral-{date}.img.xz"),
                  ("SHA256SUMS", "SHA256SUMS")]
         # what the update command on a device downloads; names must not change
-        files += [(n, n) for n in ("feral-update.img.xz", "feral-update.txt")
+        files += [(n, n) for n in ("feral-update.img.xz", "feral-update.txt",
+                            "feral-update.ppm.gz")
                   if os.path.exists(os.path.join(folder, n))]
         for name, label in files:
             path = os.path.join(folder, name)

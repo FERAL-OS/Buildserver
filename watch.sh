@@ -42,6 +42,8 @@ build() {
     { [ ! -f "$WORK/output/images/feral-update.txt" ] ||
         cp "$WORK/output/images/feral-update.txt" \
             "$WORK/output/images/feral-update.img.xz" "$dir/"; } &&
+    { [ ! -f "$WORK/output/images/feral-update.ppm.gz" ] ||
+        cp "$WORK/output/images/feral-update.ppm.gz" "$dir/"; } &&
     (cd "$dir" && sha256sum feral.img.xz > SHA256SUMS)
 }
 
