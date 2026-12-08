@@ -24,7 +24,7 @@ services:
       - |
         apt-get update && apt-get install -y --no-install-recommends \
           build-essential git ca-certificates wget file bc cpio rsync unzip \
-          bzip2 xz-utils perl python3 python3-dev swig flex bison libssl-dev || exit 1
+          bzip2 xz-utils cmake perl python3 python3-dev swig flex bison libssl-dev || exit 1
         id builder >/dev/null 2>&1 || useradd -M -d /work -u 568 builder
         chown builder /work /out
         exec runuser -u builder -- sh -c '
