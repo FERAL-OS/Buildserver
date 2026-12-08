@@ -20,9 +20,10 @@ OUT=${OUT:-/out}
 build() {
     dir="$OUT/$(date -u +%Y%m%d-%H%M)-$(echo "$1" | cut -c1-7)"
     mkdir -p "$dir" || return 1
-    echo "building $1"
+    start=$(date +%s)
+    echo "$(date -u +%H:%M) building $1"
     git -C "$WORK/feral" checkout -qf "$1" &&
-    rm -rf "$WORK/output" &&
+    rm -rf "$WORK/output" || return 1
     (
         unset GITHUB_TOKEN
         make -C "$WORK/buildroot" O="$WORK/output" BR2_DL_DIR="$WORK/dl" \
@@ -31,7 +32,12 @@ build() {
         echo BR2_CCACHE=y >> "$WORK/output/.config" &&
         make -C "$WORK/output" olddefconfig &&
         make -C "$WORK/output" BR2_DL_DIR="$WORK/dl"
-    ) > "$dir/build.log" 2>&1 &&
+    ) > "$dir/build.log" 2>&1 &
+    pid=$!
+    # show each build step in the app log as it happens
+    tail -n +1 -f --pid="$pid" "$dir/build.log" | grep --line-buffered '>>>'
+    wait "$pid" || return 1
+    echo "$(date -u +%H:%M) compressing the image"
     xz -T0 -c "$WORK/output/images/sdcard.img" > "$dir/feral.img.xz" &&
     (cd "$dir" && sha256sum feral.img.xz > SHA256SUMS)
 }
@@ -44,6 +50,9 @@ while :; do
         if [ "$head" != "$(cat "$WORK/seen" 2>/dev/null)" ]; then
             echo "$head" > "$WORK/seen"
             echo "$now" > "$WORK/since"
+            if [ "$head" != "$(cat "$WORK/built" 2>/dev/null)" ]; then
+                echo "new commit $(echo "$head" | cut -c1-7), building after ${QUIET}s of quiet"
+            fi
         fi
         # if GitHub cannot be reached, carry on with the last value
         git -C "$WORK/builder" fetch -q origin main
@@ -54,13 +63,14 @@ while :; do
               [ $((now - $(cat "$WORK/since"))) -ge "$QUIET" ]; }; then
             echo "$asked" > "$WORK/asked"
             if build "$head"; then
-                echo "done"
+                echo "done in $((($(date +%s) - start) / 60)) minutes"
                 if [ -n "$GITHUB_TOKEN" ]; then
                     python3 "$HERE/publish.py" "$dir" "$head" ||
                         echo "publish FAILED"
                 fi
             else
-                echo "FAILED, see build.log"
+                echo "FAILED, last lines of build.log:"
+                tail -n 30 "$dir/build.log"
             fi
             # a failed commit is not retried until main moves again
             echo "$head" > "$WORK/built"
