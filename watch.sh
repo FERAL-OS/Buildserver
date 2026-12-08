@@ -39,6 +39,9 @@ build() {
     wait "$pid" || return 1
     echo "$(date -u +%H:%M) compressing the image"
     xz -T0 -c "$WORK/output/images/sdcard.img" > "$dir/feral.img.xz" &&
+    { [ ! -f "$WORK/output/images/feral-update.txt" ] ||
+        cp "$WORK/output/images/feral-update.txt" \
+            "$WORK/output/images/feral-update.img.xz" "$dir/"; } &&
     (cd "$dir" && sha256sum feral.img.xz > SHA256SUMS)
 }
 

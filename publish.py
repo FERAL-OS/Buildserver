@@ -48,8 +48,12 @@ def main(folder, sha):
     url = f"{API}/releases/{release['id']}"
     upload = release["upload_url"].split("{")[0]
     try:
-        for name, label in (("feral.img.xz", f"feral-{date}.img.xz"),
-                            ("SHA256SUMS", "SHA256SUMS")):
+        files = [("feral.img.xz", f"feral-{date}.img.xz"),
+                 ("SHA256SUMS", "SHA256SUMS")]
+        # what the update command on a device downloads; names must not change
+        files += [(n, n) for n in ("feral-update.img.xz", "feral-update.txt")
+                  if os.path.exists(os.path.join(folder, n))]
+        for name, label in files:
             path = os.path.join(folder, name)
             with open(path, "rb") as f:
                 data = f.read()
