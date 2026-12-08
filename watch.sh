@@ -27,6 +27,9 @@ build() {
         unset GITHUB_TOKEN
         make -C "$WORK/buildroot" O="$WORK/output" BR2_DL_DIR="$WORK/dl" \
             BR2_EXTERNAL="$WORK/feral" feral_uconsole_a06_defconfig &&
+        # keep compiled objects (in $HOME) so later builds are faster
+        echo BR2_CCACHE=y >> "$WORK/output/.config" &&
+        make -C "$WORK/output" olddefconfig &&
         make -C "$WORK/output" BR2_DL_DIR="$WORK/dl"
     ) > "$dir/build.log" 2>&1 &&
     xz -T0 -c "$WORK/output/images/sdcard.img" > "$dir/feral.img.xz" &&
