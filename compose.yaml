@@ -1,0 +1,38 @@
+# feral OS build server. Paste into TrueNAS: Apps > Discover > Install via YAML.
+services:
+  feral-builder:
+    image: debian:trixie
+    restart: unless-stopped
+    # leave some of the server for everything else
+    cpus: 8
+    # holds GITHUB_TOKEN=... to publish snapshots. Never commit the token.
+    env_file:
+      - /mnt/pool/Apps/FERAL-Builder/feral-builder.env
+    environment:
+      # seconds main must be quiet before a build (21600 = 6 hours)
+      QUIET: "21600"
+      HOME: /work
+      # how often to check GitHub, in seconds
+      POLL: "60"
+    volumes:
+      - work:/work
+      - /mnt/pool/Apps/FERAL-Builder/Releases:/out
+    # installs the tools, then runs the latest build scripts as an ordinary user
+    command:
+      - sh
+      - -c
+      - |
+        apt-get update && apt-get install -y --no-install-recommends \
+          build-essential git ca-certificates wget file bc cpio rsync unzip \
+          bzip2 xz-utils perl python3 python3-dev swig flex bison libssl-dev || exit 1
+        id builder >/dev/null 2>&1 || useradd -M -d /work -u 568 builder
+        chown builder /work /out
+        exec runuser -u builder -- sh -c '
+          [ -d /work/builder/.git ] ||
+            git clone https://github.com/FERAL-OS/buildserver.git /work/builder || exit 1
+          git -C /work/builder fetch -q origin main &&
+          mkdir -p /tmp/builder &&
+          git -C /work/builder archive origin/main | tar -x -C /tmp/builder &&
+          exec sh /tmp/builder/watch.sh'
+volumes:
+  work:

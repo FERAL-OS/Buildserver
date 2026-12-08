@@ -1,0 +1,69 @@
+#!/bin/sh
+# Build feral OS once main has had no new commits for QUIET seconds,
+# or straight away when the rebuild file in this repo changes.
+REPO=${REPO:-https://github.com/FERAL-OS/FERAL-OS.git}
+SELF_REPO=${SELF_REPO:-https://github.com/FERAL-OS/buildserver.git}
+HERE=$(dirname "$0")
+BR_REPO=${BR_REPO:-https://github.com/buildroot/buildroot.git}
+BR_TAG=${BR_TAG:-2026.11}
+QUIET=${QUIET:-21600}
+POLL=${POLL:-600}
+KEEP=${KEEP:-5}
+WORK=${WORK:-/work}
+OUT=${OUT:-/out}
+
+[ -d "$WORK/feral/.git" ] || git clone "$REPO" "$WORK/feral" || exit 1
+[ -d "$WORK/builder/.git" ] || git clone "$SELF_REPO" "$WORK/builder" || exit 1
+[ -d "$WORK/buildroot/.git" ] ||
+    git clone --depth 1 -b "$BR_TAG" "$BR_REPO" "$WORK/buildroot" || exit 1
+
+build() {
+    dir="$OUT/$(date -u +%Y%m%d-%H%M)-$(echo "$1" | cut -c1-7)"
+    mkdir -p "$dir" || return 1
+    echo "building $1"
+    git -C "$WORK/feral" checkout -qf "$1" &&
+    rm -rf "$WORK/output" &&
+    (
+        unset GITHUB_TOKEN
+        make -C "$WORK/buildroot" O="$WORK/output" BR2_DL_DIR="$WORK/dl" \
+            BR2_EXTERNAL="$WORK/feral" feral_uconsole_a06_defconfig &&
+        make -C "$WORK/output" BR2_DL_DIR="$WORK/dl"
+    ) > "$dir/build.log" 2>&1 &&
+    xz -T0 -c "$WORK/output/images/sdcard.img" > "$dir/feral.img.xz" &&
+    (cd "$dir" && sha256sum feral.img.xz > SHA256SUMS)
+}
+
+while :; do
+    if git -C "$WORK/feral" fetch -q origin main; then
+        head=$(git -C "$WORK/feral" rev-parse FETCH_HEAD)
+        now=$(date +%s)
+        # restart the clock every time main moves
+        if [ "$head" != "$(cat "$WORK/seen" 2>/dev/null)" ]; then
+            echo "$head" > "$WORK/seen"
+            echo "$now" > "$WORK/since"
+        fi
+        # if GitHub cannot be reached, carry on with the last value
+        git -C "$WORK/builder" fetch -q origin main
+        asked=$(git -C "$WORK/builder" show origin/main:rebuild 2>/dev/null)
+        [ -f "$WORK/asked" ] || echo "$asked" > "$WORK/asked"
+        if [ "$asked" != "$(cat "$WORK/asked")" ] ||
+            { [ "$head" != "$(cat "$WORK/built" 2>/dev/null)" ] &&
+              [ $((now - $(cat "$WORK/since"))) -ge "$QUIET" ]; }; then
+            echo "$asked" > "$WORK/asked"
+            if build "$head"; then
+                echo "done"
+                if [ -n "$GITHUB_TOKEN" ]; then
+                    python3 "$HERE/publish.py" "$dir" "$head" ||
+                        echo "publish FAILED"
+                fi
+            else
+                echo "FAILED, see build.log"
+            fi
+            # a failed commit is not retried until main moves again
+            echo "$head" > "$WORK/built"
+            ls -1d "$OUT"/2* | head -n -"$KEEP" | xargs -r rm -rf
+        fi
+    fi
+    [ -n "$ONCE" ] && break
+    sleep "$POLL"
+done
