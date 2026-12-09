@@ -26,7 +26,7 @@ If there is a GitHub token, the image is also published as a pre-release on the 
 
 ### Releases
 
-Normally a build is published as a snapshot. When the `VERSION` file in the OS repo changes to a version that has no release yet, that build is published as a proper release instead: tagged `v<number>` (for `0.1.1.1 Ferax`, `v0.1.1.1`), named from the file, and not marked pre-release, so `update` on a device picks it up. A version containing "Pre release" never becomes a release. Test with `update --snapshot` before changing `VERSION`. It publishes whatever `main` is when the build starts.
+Normally a build is published as a snapshot. When the `VERSION` file in the OS repo changes to a version that has no release yet, that build is published as a proper release instead: tagged `v<number>` (for `0.1.1.1 Ferax`, `v0.1.1.1`), named from the file, and not marked pre-release, so `update` on a device picks it up. A version containing "Pre release" never becomes a release. The image of a proper release is named by its version, like `feral-uconsole-a06-0.1.1.1.img.xz`, and a snapshot's by its date and time (UTC). Test with `update --snapshot` before changing `VERSION`. It publishes whatever `main` is when the build starts.
 
 **Snapshots are untested.** The default `root` password is `feral`, and SSH stays off until you change it.
 

@@ -93,7 +93,9 @@ def main(folder, sha):
     upload = release["upload_url"].split("{")[0]
     try:
         image = f"feral-{BOARD}.img.xz"
-        dated = f"feral-{BOARD}-{date}.img.xz"
+        # a proper release is named by its version, a snapshot by date and time
+        label = tag[1:] if tag else time.strftime("%Y-%m-%d-%H%M", now)
+        dated = f"feral-{BOARD}-{label}.img.xz"
         files = [(image, dated), ("SHA256SUMS", "SHA256SUMS")]
         # what the update command on a device downloads; names must not change
         files += [(n, n) for n in sorted(os.listdir(folder))
