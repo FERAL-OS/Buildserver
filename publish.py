@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Publish a build as a GitHub pre-release and keep only the newest KEEP.
+"""Publish a build to GitHub and keep only the newest KEEP snapshots.
+
+Normally a build becomes a snapshot (a pre-release). If the build's version
+(the VERSION file in the OS repo) is new, it becomes a proper release instead,
+tagged v<number>. A version containing "pre release" is never a release.
 
 usage: publish.py BUILD_DIR COMMIT_SHA   (needs GITHUB_TOKEN)
 """
@@ -7,6 +11,7 @@ import json
 import os
 import sys
 import time
+import urllib.error
 import urllib.request
 
 REPO = os.environ.get("GH_REPO", "FERAL-OS/FERAL-OS")
@@ -29,24 +34,61 @@ def call(method, url, data=None, kind="application/json", length=None):
     return json.loads(body) if body else None
 
 
+def build_version(folder):
+    """The version line the build was made with, or empty."""
+    try:
+        with open(os.path.join(folder, f"feral-update-{BOARD}.txt")) as f:
+            for line in f:
+                if line.startswith("version="):
+                    return line[len("version="):].strip()
+    except OSError:
+        pass
+    return ""
+
+
+def release_tag(version):
+    """v<number> for a version that deserves a proper release, else None."""
+    words = version.split()
+    if not words or "pre release" in version.lower() or version == "unknown":
+        return None
+    tag = "v" + words[0]
+    try:
+        call("GET", API + "/releases/tags/" + tag)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return tag
+        raise
+    return None  # this version has been released already
+
+
 def main(folder, sha):
     now = time.gmtime()
     date = time.strftime("%Y-%m-%d", now)
-    notes = (
-        f"Automatic snapshot of {sha}. Untested.\n\n"
-        f"For {BOARD} only.\n\n"
+    version = build_version(folder)
+    tag = release_tag(version)
+    password = (
         "**The default `root` password is `feral`.** Change it with `passwd` "
         "after logging in. SSH stays off until you do."
     )
+    if tag:
+        info = {
+            "tag_name": tag,
+            "name": version,
+            "body": f"feral OS {version}, built from {sha}.\n\n"
+                    f"For {BOARD} only.\n\n{password}",
+            "prerelease": False,
+        }
+    else:
+        info = {
+            "tag_name": PREFIX + time.strftime("%Y-%m-%d-%H%M", now),
+            "name": "Snapshot " + date,
+            "body": f"Automatic snapshot of {sha}. Untested.\n\n"
+                    f"For {BOARD} only.\n\n{password}",
+            "prerelease": True,
+        }
     # stays a draft until every file is up
-    release = call("POST", API + "/releases", json.dumps({
-        "tag_name": PREFIX + time.strftime("%Y-%m-%d-%H%M", now),
-        "target_commitish": sha,
-        "name": "Snapshot " + date,
-        "body": notes,
-        "draft": True,
-        "prerelease": True,
-    }).encode())
+    release = call("POST", API + "/releases", json.dumps(
+        dict(info, target_commitish=sha, draft=True)).encode())
     url = f"{API}/releases/{release['id']}"
     upload = release["upload_url"].split("{")[0]
     try:
@@ -64,7 +106,10 @@ def main(folder, sha):
                 data = data.replace(image.encode(), dated.encode())
             call("POST", f"{upload}?name={label}", data,
                  "application/octet-stream", len(data))
-        call("PATCH", url, json.dumps({"draft": False}).encode())
+        # a proper release becomes the latest one
+        call("PATCH", url, json.dumps(
+            {"draft": False, "make_latest": "false" if info["prerelease"] else "true"}
+        ).encode())
     except Exception:
         call("DELETE", url)
         raise
