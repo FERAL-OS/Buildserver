@@ -24,7 +24,7 @@ Each build gets its own folder under `Releases`, named by date, time (UTC) and c
 
 If there is a GitHub token, the image is also published as a pre-release on the OS repo, tagged `snapshot-YYYY-MM-DD-HHMM`.
 
-**Snapshots are untested, and `root` has no password.**
+**Snapshots are untested.** The default `root` password is `feral`, and SSH stays off until you change it.
 
 The last 5 build folders and the last 5 snapshot releases are kept. Older snapshot releases and their tags are **deleted**. Releases whose tags don't start with `snapshot-` are left alone.
 

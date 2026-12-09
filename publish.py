@@ -34,8 +34,9 @@ def main(folder, sha):
     date = time.strftime("%Y-%m-%d", now)
     notes = (
         f"Automatic snapshot of {sha}. Untested.\n\n"
-        "uConsole A-06 only.\n\n"
-        "**`root` has no password.** Set one with `passwd` after logging in."
+        f"For {BOARD} only.\n\n"
+        "**The default `root` password is `feral`.** Change it with `passwd` "
+        "after logging in. SSH stays off until you do."
     )
     # stays a draft until every file is up
     release = call("POST", API + "/releases", json.dumps({
