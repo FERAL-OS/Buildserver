@@ -13,6 +13,7 @@ REPO = os.environ.get("GH_REPO", "FERAL-OS/FERAL-OS")
 API = os.environ.get("GH_API", "https://api.github.com") + "/repos/" + REPO
 KEEP = int(os.environ.get("KEEP", "5"))
 PREFIX = "snapshot-"
+BOARD = os.environ.get("BOARD", "uconsole-a06")
 
 
 def call(method, url, data=None, kind="application/json", length=None):
@@ -48,18 +49,18 @@ def main(folder, sha):
     url = f"{API}/releases/{release['id']}"
     upload = release["upload_url"].split("{")[0]
     try:
-        files = [("feral.img.xz", f"feral-{date}.img.xz"),
-                 ("SHA256SUMS", "SHA256SUMS")]
+        image = f"feral-{BOARD}.img.xz"
+        dated = f"feral-{BOARD}-{date}.img.xz"
+        files = [(image, dated), ("SHA256SUMS", "SHA256SUMS")]
         # what the update command on a device downloads; names must not change
-        files += [(n, n) for n in ("feral-update.img.xz", "feral-update.txt",
-                            "feral-update.ppm.gz")
-                  if os.path.exists(os.path.join(folder, n))]
+        files += [(n, n) for n in sorted(os.listdir(folder))
+                  if n.startswith("feral-update")]
         for name, label in files:
             path = os.path.join(folder, name)
             with open(path, "rb") as f:
                 data = f.read()
             if name == "SHA256SUMS":
-                data = data.replace(b"feral.img.xz", f"feral-{date}.img.xz".encode())
+                data = data.replace(image.encode(), dated.encode())
             call("POST", f"{upload}?name={label}", data,
                  "application/octet-stream", len(data))
         call("PATCH", url, json.dumps({"draft": False}).encode())

@@ -6,6 +6,9 @@ SELF_REPO=${SELF_REPO:-https://github.com/FERAL-OS/buildserver.git}
 HERE=$(dirname "$0")
 BR_REPO=${BR_REPO:-https://github.com/buildroot/buildroot.git}
 BR_TAG=${BR_TAG:-2026.11}
+# which board to build; its name goes into the file names
+export BOARD=${BOARD:-uconsole-a06}
+CONFIG=feral_$(echo "$BOARD" | tr - _)_defconfig
 QUIET=${QUIET:-21600}
 POLL=${POLL:-600}
 KEEP=${KEEP:-5}
@@ -18,7 +21,7 @@ OUT=${OUT:-/out}
     git clone --depth 1 -b "$BR_TAG" "$BR_REPO" "$WORK/buildroot" || exit 1
 
 build() {
-    dir="$OUT/$(date -u +%Y%m%d-%H%M)-$(echo "$1" | cut -c1-7)"
+    dir="$OUT/$(date -u +%Y%m%d-%H%M)-$BOARD-$(echo "$1" | cut -c1-7)"
     mkdir -p "$dir" || return 1
     start=$(date +%s)
     echo "$(date -u +%H:%M) building $1"
@@ -27,7 +30,7 @@ build() {
     (
         unset GITHUB_TOKEN
         make -C "$WORK/buildroot" O="$WORK/output" BR2_DL_DIR="$WORK/dl" \
-            BR2_EXTERNAL="$WORK/feral" feral_uconsole_a06_defconfig &&
+            BR2_EXTERNAL="$WORK/feral" "$CONFIG" &&
         # keep compiled objects (in $HOME) so later builds are faster
         echo BR2_CCACHE=y >> "$WORK/output/.config" &&
         make -C "$WORK/output" olddefconfig &&
@@ -38,13 +41,12 @@ build() {
     tail -n +1 -f --pid="$pid" "$dir/build.log" | grep --line-buffered '>>>'
     wait "$pid" || return 1
     echo "$(date -u +%H:%M) compressing the image"
-    xz -T0 -c "$WORK/output/images/sdcard.img" > "$dir/feral.img.xz" &&
-    { [ ! -f "$WORK/output/images/feral-update.txt" ] ||
-        cp "$WORK/output/images/feral-update.txt" \
-            "$WORK/output/images/feral-update.img.xz" "$dir/"; } &&
-    { [ ! -f "$WORK/output/images/feral-update.ppm.gz" ] ||
-        cp "$WORK/output/images/feral-update.ppm.gz" "$dir/"; } &&
-    (cd "$dir" && sha256sum feral.img.xz > SHA256SUMS)
+    xz -T0 -c "$WORK/output/images/sdcard.img" > "$dir/feral-$BOARD.img.xz" &&
+    # whatever update files this commit makes
+    for f in "$WORK/output/images"/feral-update*; do
+        [ ! -f "$f" ] || cp "$f" "$dir/" || return 1
+    done &&
+    (cd "$dir" && sha256sum "feral-$BOARD.img.xz" > SHA256SUMS)
 }
 
 while :; do

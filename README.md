@@ -17,7 +17,8 @@ Each build gets its own folder under `Releases`, named by date, time (UTC) and c
 
 | File | What it is |
 | --- | --- |
-| `feral.img.xz` | the SD card image |
+| `feral-BOARD.img.xz` | the SD card image |
+| `feral-update-BOARD.*` | what `update` on that board downloads |
 | `SHA256SUMS` | its checksum |
 | `build.log` | everything the build printed |
 
@@ -43,6 +44,7 @@ Set these in `compose.yaml`:
 | --- | --- | --- |
 | `QUIET` | `21600` | seconds `main` must be quiet before a build |
 | `POLL` | `60` | seconds between checks of GitHub |
+| `BOARD` | `uconsole-a06` if unset | which board to build |
 | `KEEP` | `5` if unset | how many builds and snapshots to keep |
 | `cpus` | `8` | how much of the server a build may use |
 
