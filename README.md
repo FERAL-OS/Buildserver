@@ -18,15 +18,16 @@ Each build gets its own folder under `Releases`, named by date, time (UTC) and c
 | File | What it is |
 | --- | --- |
 | `feral-BOARD.img.xz` | the SD card image |
-| `feral-update-BOARD.*` | what `update` on that board downloads |
-| `SHA256SUMS` | its checksum |
-| `build.log` | everything the build printed |
+| `feral-update-BOARD.tar` | what `update` on that board downloads |
+| `feral-source-and-licences.zip` | one zip for all boards: source code and licences of what is in the images (`make legal-info`) |
+| `SHA256SUMS` | the image checksum |
+| `build-BOARD.log` | everything that board's build printed |
 
 If there is a GitHub token, the image is also published as a pre-release on the OS repo, tagged `snapshot-YYYY-MM-DD-HHMM`.
 
 ### Releases
 
-Normally a build is published as a snapshot. When the `VERSION` file in the OS repo changes to a version that has no release yet, that build is published as a proper release instead: tagged `v<number>` (for `0.1.1.1 Ferax`, `v0.1.1.1`), named from the file, and not marked pre-release, so `update` on a device picks it up. A version containing "Pre release" never becomes a release. The image of a proper release is named by its version, like `feral-uconsole-a06-0.1.1.1.img.xz`, and a snapshot's by its date and time (UTC). Test with `update --snapshot` before changing `VERSION`. It publishes whatever `main` is when the build starts.
+Normally a build is published as a snapshot. When the `VERSION` file in the OS repo changes to a version that has no release yet, that build is published as a proper release instead: tagged `v<number>` (for `0.1.1.1 Ferax`, `v0.1.1.1`), named from the file, and not marked pre-release, so `update` on a device picks it up. A version containing "Pre release" never becomes a release. The image of a proper release is named by its version, like `feral-uconsole-a06-0.1.1.1-sdcard.img.xz`, and a snapshot's by its date and time (UTC). Test with `update --snapshot` before changing `VERSION`. It publishes whatever `main` is when the build starts.
 
 **Snapshots are untested.** The default `root` password is `feral`, and SSH stays off until you change it.
 
@@ -48,7 +49,7 @@ Set these in `compose.yaml`:
 | --- | --- | --- |
 | `QUIET` | `21600` | seconds `main` must be quiet before a build |
 | `POLL` | `60` | seconds between checks of GitHub |
-| `BOARD` | `uconsole-a06` if unset | which board to build |
+| `BOARDS` | `uconsole-a06` if unset | which boards to build, separated by spaces |
 | `KEEP` | `5` if unset | how many builds and snapshots to keep |
 | `cpus` | `8` | how much of the server a build may use |
 
@@ -56,7 +57,7 @@ Set these in `compose.yaml`:
 
 Every build starts with an empty output directory, so nothing is left over from last time. Downloaded sources and [ccache](https://ccache.dev) results are kept in the `work` volume, so later builds are faster than the first.
 
-The app log shows each build step as it happens. The full output is in `build.log`.
+The app log shows each build step as it happens. The full output is in `build-BOARD.log`.
 
 The token is removed from the environment while compiling.
 
@@ -66,7 +67,7 @@ The scripts are read from this repo when the app starts. After changing `watch.s
 
 ## If a build fails
 
-The app log shows the last 30 lines of `build.log`. That commit is not retried by itself: push a fix to the OS repo, or force a build.
+The app log shows the last 30 lines of the failed board's log. That commit is not retried by itself: push a fix to the OS repo, or force a build.
 
 ## Licence
 

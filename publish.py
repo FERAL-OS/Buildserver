@@ -7,6 +7,7 @@ tagged v<number>. A version containing "pre release" is never a release.
 
 usage: publish.py BUILD_DIR COMMIT_SHA   (needs GITHUB_TOKEN)
 """
+import hashlib
 import json
 import os
 import sys
@@ -18,7 +19,10 @@ REPO = os.environ.get("GH_REPO", "FERAL-OS/FERAL-OS")
 API = os.environ.get("GH_API", "https://api.github.com") + "/repos/" + REPO
 KEEP = int(os.environ.get("KEEP", "5"))
 PREFIX = "snapshot-"
-BOARD = os.environ.get("BOARD", "uconsole-a06")
+BOARDS = os.environ.get("BOARDS", "uconsole-a06").split()
+# also upload the loose update files, for devices whose update predates the .tar.
+# Set to False once every device has updated to a build that reads the .tar.
+LEGACY = True
 
 
 def call(method, url, data=None, kind="application/json", length=None):
@@ -37,13 +41,24 @@ def call(method, url, data=None, kind="application/json", length=None):
 def build_version(folder):
     """The version line the build was made with, or empty."""
     try:
-        with open(os.path.join(folder, f"feral-update-{BOARD}.txt")) as f:
+        with open(os.path.join(folder, f"feral-update-{BOARDS[0]}.txt")) as f:
             for line in f:
                 if line.startswith("version="):
                     return line[len("version="):].strip()
     except OSError:
         pass
     return ""
+
+
+def update_info(folder, board):
+    """An update's description, hidden in the release notes for update to read."""
+    with open(os.path.join(folder, f"feral-update-{board}.txt")) as f:
+        return f"<!-- feral-update-{board}\n{f.read().strip()}\n-->"
+
+
+def sha256(path):
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 def release_tag(version):
@@ -70,12 +85,37 @@ def main(folder, sha):
         "**The default `root` password is `feral`.** Change it with `passwd` "
         "after logging in. SSH stays off until you do."
     )
+    # proper releases are named by version, snapshots by date and time
+    label = tag[1:] if tag else time.strftime("%Y-%m-%d-%H%M", now)
+    # (path, name on the release). A missing one stops the publish, so binaries
+    # never go out without their source.
+    files, cards = [], []
+    for board in BOARDS:
+        card = f"feral-{board}-{label}-sdcard.img.xz"
+        update = f"feral-update-{board}.tar"
+        cards.append(card)
+        files += [(os.path.join(folder, f"feral-{board}.img.xz"), card),
+                  (os.path.join(folder, update), update)]
+    files.append((os.path.join(folder, "feral-source-and-licences.zip"),
+                  f"feral-{label}-source-and-licences.zip"))
+    hashes = "\n".join(f"{sha256(path)}  {name}" for path, name in files)
+    if LEGACY:
+        files += [(os.path.join(folder, n), n) for board in BOARDS
+                  for n in (f"feral-update-{board}.{e}" for e in ("img.xz", "txt", "ppm.gz"))]
+    names = " or ".join(f"`{c}`" for c in cards)
+    notes = "\n\n".join(update_info(folder, board) for board in BOARDS)
+    guide = (
+        f"**New install? Download only the file for your board: {names}.** "
+        "The update files are for updating, and the source zip is the source code "
+        "and licences of the software in the images.\n\n"
+        f"SHA-256:\n```\n{hashes}\n```\n\n{notes}"
+    )
     if tag:
         info = {
             "tag_name": tag,
             "name": version,
             "body": f"feral OS {version}, built from {sha}.\n\n"
-                    f"For {BOARD} only.\n\n{password}",
+                    f"For {", ".join(BOARDS)}.\n\n{guide}\n\n{password}",
             "prerelease": False,
         }
     else:
@@ -83,7 +123,7 @@ def main(folder, sha):
             "tag_name": PREFIX + time.strftime("%Y-%m-%d-%H%M", now),
             "name": "Snapshot " + date,
             "body": f"Automatic snapshot of {sha}. Untested.\n\n"
-                    f"For {BOARD} only.\n\n{password}",
+                    f"For {", ".join(BOARDS)}.\n\n{guide}\n\n{password}",
             "prerelease": True,
         }
     # stays a draft until every file is up
@@ -92,22 +132,10 @@ def main(folder, sha):
     url = f"{API}/releases/{release['id']}"
     upload = release["upload_url"].split("{")[0]
     try:
-        image = f"feral-{BOARD}.img.xz"
-        # a proper release is named by its version, a snapshot by date and time
-        label = tag[1:] if tag else time.strftime("%Y-%m-%d-%H%M", now)
-        dated = f"feral-{BOARD}-{label}.img.xz"
-        files = [(image, dated), ("SHA256SUMS", "SHA256SUMS")]
-        # what the update command on a device downloads; names must not change
-        files += [(n, n) for n in sorted(os.listdir(folder))
-                  if n.startswith("feral-update")]
-        for name, label in files:
-            path = os.path.join(folder, name)
+        for path, name in files:
             with open(path, "rb") as f:
-                data = f.read()
-            if name == "SHA256SUMS":
-                data = data.replace(image.encode(), dated.encode())
-            call("POST", f"{upload}?name={label}", data,
-                 "application/octet-stream", len(data))
+                call("POST", f"{upload}?name={name}", f,
+                     "application/octet-stream", os.path.getsize(path))
         # a proper release becomes the latest one
         call("PATCH", url, json.dumps(
             {"draft": False, "make_latest": "false" if info["prerelease"] else "true"}

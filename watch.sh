@@ -6,9 +6,8 @@ SELF_REPO=${SELF_REPO:-https://github.com/FERAL-OS/buildserver.git}
 HERE=$(dirname "$0")
 BR_REPO=${BR_REPO:-https://github.com/buildroot/buildroot.git}
 BR_TAG=${BR_TAG:-2026.11}
-# which board to build; its name goes into the file names
-export BOARD=${BOARD:-uconsole-a06}
-CONFIG=feral_$(echo "$BOARD" | tr - _)_defconfig
+# which boards to build, separated by spaces; all of them go in one release
+export BOARDS="${BOARDS:-uconsole-a06}"
 QUIET=${QUIET:-21600}
 POLL=${POLL:-600}
 KEEP=${KEEP:-5}
@@ -20,33 +19,48 @@ OUT=${OUT:-/out}
 [ -d "$WORK/buildroot/.git" ] ||
     git clone --depth 1 -b "$BR_TAG" "$BR_REPO" "$WORK/buildroot" || exit 1
 
-build() {
-    dir="$OUT/$(date -u +%Y%m%d-%H%M)-$BOARD-$(echo "$1" | cut -c1-7)"
-    mkdir -p "$dir" || return 1
-    start=$(date +%s)
-    echo "$(date -u +%H:%M) building $1"
-    git -C "$WORK/feral" checkout -qf "$1" &&
-    rm -rf "$WORK/output" || return 1
+build_board() {
+    board=$1
+    config=feral_$(echo "$board" | tr - _)_defconfig
+    log=$dir/build-$board.log
+    echo "$(date -u +%H:%M) building $board"
+    rm -rf "${WORK:?}/output" || return 1
     (
         unset GITHUB_TOKEN
         make -C "$WORK/buildroot" O="$WORK/output" BR2_DL_DIR="$WORK/dl" \
-            BR2_EXTERNAL="$WORK/feral" "$CONFIG" &&
+            BR2_EXTERNAL="$WORK/feral" "$config" &&
         # keep compiled objects (in $HOME) so later builds are faster
         echo BR2_CCACHE=y >> "$WORK/output/.config" &&
         make -C "$WORK/output" olddefconfig &&
-        make -C "$WORK/output" BR2_DL_DIR="$WORK/dl"
-    ) > "$dir/build.log" 2>&1 &
+        make -C "$WORK/output" BR2_DL_DIR="$WORK/dl" &&
+        # the sources and licences that go out with the binaries
+        make -C "$WORK/output" BR2_DL_DIR="$WORK/dl" legal-info
+    ) > "$log" 2>&1 &
     pid=$!
     # show each build step in the app log as it happens
-    tail -n +1 -f --pid="$pid" "$dir/build.log" | grep --line-buffered '>>>'
-    wait "$pid" || return 1
+    tail -n +1 -f --pid="$pid" "$log" | grep --line-buffered '>>>'
+    wait "$pid" || { echo "last lines of $log:"; tail -n 30 "$log"; return 1; }
     echo "$(date -u +%H:%M) compressing the image"
-    xz -T0 -c "$WORK/output/images/sdcard.img" > "$dir/feral-$BOARD.img.xz" &&
+    xz -T0 -c "$WORK/output/images/sdcard.img" > "$dir/feral-$board.img.xz" &&
     # whatever update files this commit makes
     for f in "$WORK/output/images"/feral-update*; do
         [ ! -f "$f" ] || cp "$f" "$dir/" || return 1
     done &&
-    (cd "$dir" && sha256sum "feral-$BOARD.img.xz" > SHA256SUMS)
+    python3 "$HERE/sourcezip.py" "$dir/feral-source-and-licences.zip" \
+        "$board" "$WORK/output/legal-info" &&
+    (cd "$dir" && sha256sum "feral-$board.img.xz" >> SHA256SUMS)
+}
+
+# every board or none: a release never goes out with one missing
+build() {
+    dir="$OUT/$(date -u +%Y%m%d-%H%M)-$(echo "$1" | cut -c1-7)"
+    mkdir -p "$dir" || return 1
+    start=$(date +%s)
+    echo "$(date -u +%H:%M) building $1"
+    git -C "$WORK/feral" checkout -qf "$1" || return 1
+    for b in $BOARDS; do
+        build_board "$b" || return 1
+    done
 }
 
 while :; do
@@ -76,8 +90,7 @@ while :; do
                         echo "publish FAILED"
                 fi
             else
-                echo "FAILED, last lines of build.log:"
-                tail -n 30 "$dir/build.log"
+                echo "FAILED"
             fi
             # a failed commit is not retried until main moves again
             echo "$head" > "$WORK/built"
