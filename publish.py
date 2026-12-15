@@ -22,7 +22,7 @@ PREFIX = "snapshot-"
 BOARDS = os.environ.get("BOARDS", "uconsole-a06").split()
 # also upload the loose update files, for devices whose update predates the .tar.
 # Set to False once every device has updated to a build that reads the .tar.
-LEGACY = True
+LEGACY = False
 
 
 def call(method, url, data=None, kind="application/json", length=None):
